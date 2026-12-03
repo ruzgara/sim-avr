@@ -40,6 +40,32 @@ make run
 To update a project's kit later, replace its `simulation/` folder with a newer copy (keep your
 `simulation/diagram.json`).
 
+## Ubuntu 22.04 and older: avr-gdb with Python
+
+The I/O register pane and the stopwatch are Python code that runs inside gdb, so they need an
+`avr-gdb` built with Python (gdb 10 or newer).
+
+- **macOS:** Homebrew's `avr-gdb` has it.
+- **Ubuntu 24.04:** its `avr-gdb` has Python, but gdb's own Python modules come with the separate
+  `gdb` package, which `setup` offers to install.
+- **Ubuntu 22.04 and older:** the `avr-gdb` there is version 7.7, from 2014, without Python. `setup`
+  offers to build a recent one from the GNU source:
+  - it takes a few minutes, once (about a minute on a fast machine)
+  - it installs into `~/.local/opt/avr-gdb`: for your user, shared by all projects, no `sudo`.
+    `make run` uses it automatically, ahead of the system `avr-gdb`
+  - the download and build files go to a temporary folder that is deleted afterwards, also if the
+    build fails
+  - it first installs the packages the build needs (compiler, Python/ncurses/GMP/MPFR/expat
+    headers) with `sudo apt-get`. `setup` lists them before asking
+  - to remove it: `rm -rf ~/.local/opt/avr-gdb`
+
+To opt out, answer no when `setup` asks. Everything else still works: `make run` starts gdb with
+the plain register layout and says the I/O pane and stopwatch are missing. To build it later, run
+`./simulation/setup` again.
+
+`setup` needs `sudo` only to install missing packages. If everything is already installed, it
+runs without it.
+
 ## Several programs in one folder
 
 Every `.s` / `.S` in the folder is its own program, named after the file. Name the program after

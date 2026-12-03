@@ -35,6 +35,9 @@ esac
 
 missing_pkgs=()
 
+# Where build-avr-gdb.sh installs avr-gdb when the system's has no Python (avr.mk looks here first)
+AVR_GDB_HOME="$HOME/.local/opt/avr-gdb"
+
 # check "description" "test command" "brew package" "apt package"   ("-" = no package to install)
 check() {
     local desc="$1" test="$2" brew_pkg="$3" apt_pkg="$4" pkg
@@ -58,7 +61,7 @@ check "avr assembler (avr-as)"           "command -v avr-as"                    
 check "avr linker (avr-ld, avr-objcopy)" "command -v avr-ld && command -v avr-objcopy"  osx-cross/avr/avr-gcc binutils-avr
 check "avr-gcc"                          "command -v avr-gcc"                           osx-cross/avr/avr-gcc gcc-avr
 check "avr-libc headers (avr/io.h)"      "echo '#include <avr/io.h>' | avr-gcc -mmcu=atmega328p -E -x assembler-with-cpp -" osx-cross/avr/avr-gcc avr-libc
-check "avr-gdb"                          "command -v avr-gdb"                           osx-cross/avr/avr-gdb gdb-avr
+check "avr-gdb"                          "command -v avr-gdb || test -x $AVR_GDB_HOME/bin/avr-gdb" osx-cross/avr/avr-gdb gdb-avr
 check "simavr library + headers"         "pkg-config --exists simavr"                   osx-cross/avr/simavr  libsimavr-dev
 check "libelf"                           "pkg-config --exists libelf"                   libelf                libelf-dev
 check "C compiler (cc)"                  "command -v cc"                                -                     build-essential
@@ -117,12 +120,64 @@ if ! command -v avrdude >/dev/null; then
     fi
 fi
 
-# gdb's Python TUI windows (the I/O pane) need gdb 10 or newer with Python
-GDB="$(command -v avr-gdb)"
-if ! "$GDB" -batch -ex 'python import gdb; assert hasattr(gdb, "register_window_type")' >/dev/null 2>&1; then
+# ---------------------------------------------------------------- avr-gdb with Python
+# The I/O pane and the stopwatch are Python code inside gdb: they need avr-gdb 10 or newer
+# built with Python. Ubuntu 24.04's has Python but needs the gdb package for gdb's own Python
+# modules; Ubuntu 22.04 and older ship avr-gdb 7.7 without Python, so one is built from source.
+
+gdb_has_tui_python() { "$1" -batch -ex 'python import gdb; assert hasattr(gdb, "register_window_type")' >/dev/null 2>&1; }
+pkg_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
+
+if [[ -x "$AVR_GDB_HOME/bin/avr-gdb" ]]; then
+    GDB="$AVR_GDB_HOME/bin/avr-gdb"
+else
+    GDB="$(command -v avr-gdb)"
+fi
+
+# Ubuntu 24.04: Python is there, only gdb's modules are missing
+if ! gdb_has_tui_python "$GDB" && [[ "$PLATFORM" == apt ]] && ! pkg_installed gdb &&
+        "$GDB" -batch -ex 'python print()' >/dev/null 2>&1; then
+    echo
+    echo "$GDB has Python, but needs gdb's Python modules, which come with the gdb package."
+    if ask "Install it now (sudo apt-get install -y gdb)?"; then
+        sudo apt-get install -y gdb
+    fi
+fi
+
+if gdb_has_tui_python "$GDB"; then
+    ok "avr-gdb with Python ($GDB)"
+elif [[ "$PLATFORM" == apt ]]; then
+    echo
+    echo "$GDB has no Python support (Ubuntu 22.04 and older ship avr-gdb 7.7)."
+    echo "Without it the simulator and gdb still work, but there is no I/O register pane and"
+    echo "no stopwatch. setup can build a newer avr-gdb with Python from source:"
+    note "- takes a few minutes, once"
+    note "- installs into $AVR_GDB_HOME, for this user and shared by all projects"
+    note "  (no sudo needed for it; remove it any time with: rm -rf $AVR_GDB_HOME)"
+    note "- the source and build files are deleted afterwards"
+    build_pkgs=()
+    for pkg in build-essential curl xz-utils python3-dev libncurses-dev libgmp-dev libmpfr-dev libexpat1-dev; do
+        pkg_installed "$pkg" || build_pkgs+=("$pkg")
+    done
+    if ((${#build_pkgs[@]})); then
+        note "- first installs the packages it needs: sudo apt-get install -y ${build_pkgs[*]}"
+    fi
+    if ask "Build avr-gdb now? (no: continue without the I/O pane and stopwatch)"; then
+        if ((${#build_pkgs[@]})); then
+            sudo apt-get install -y "${build_pkgs[@]}"
+        fi
+        if "$SIM_DIR/build-avr-gdb.sh"; then
+            GDB="$AVR_GDB_HOME/bin/avr-gdb"
+        else
+            echo "Continuing without the I/O pane and stopwatch."
+        fi
+    else
+        echo "Skipped. To build it later, run ./simulation/setup again."
+    fi
+else
     echo
     echo "warning: $GDB has no Python TUI support (needs gdb >= 10 with Python)."
-    echo "         Debugging works, but the I/O register pane (layout avr) won't."
+    echo "         Debugging works, but the I/O register pane and the stopwatch won't."
 fi
 
 # ---------------------------------------------------------------- 2. project files
@@ -185,7 +240,7 @@ EOF
     note "created $NAME.s"
 fi
 
-chmod +x simulation/build.sh simulation/run.sh simulation/setup simulation/upload.sh
+chmod +x simulation/build.sh simulation/build-avr-gdb.sh simulation/run.sh simulation/setup simulation/upload.sh
 
 # ---------------------------------------------------------------- 3. launcher
 

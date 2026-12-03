@@ -49,8 +49,10 @@ LAUNCHER  := $(BUILD)/launcher
 
 CC      ?= cc
 # avr-gdb: Homebrew osx-cross/avr/avr-gdb on macOS, the gdb-avr package on Ubuntu
-# (Ubuntu's gdb-multiarch is built without AVR support)
-GDB     := $(shell command -v avr-gdb 2>/dev/null)
+# (Ubuntu's gdb-multiarch is built without AVR support). Where that one has no Python (Ubuntu
+# 22.04 and older), setup builds one into ~/.local/opt/avr-gdb, which is used first.
+AVR_GDB_HOME := $(HOME)/.local/opt/avr-gdb/bin/avr-gdb
+GDB     := $(or $(wildcard $(AVR_GDB_HOME)),$(shell command -v avr-gdb 2>/dev/null))
 
 LAUNCHER_CFLAGS := -O2 -Wall -Wextra $(shell pkg-config --cflags simavr 2>/dev/null)
 LAUNCHER_LIBS   := $(shell pkg-config --libs simavr libelf 2>/dev/null || pkg-config --libs simavr 2>/dev/null || echo -lsimavr -lelf)

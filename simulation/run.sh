@@ -97,8 +97,17 @@ gdb_cmd() {
     # AVR_STATS: where the launcher keeps its cycle/instruction counts (for the stopwatch)
     # AVR_MARK: the stopwatch reset point (shared with the browser's reset button)
     # AVR_VIEW_PORT: the viewer server, which gdb tells about each new lap and reset
-    local args=(env "AVR_STATS=$STATS" "AVR_MARK=$MARK" "AVR_VIEW_PORT=$VIEW_PORT" "$GDB" -q -ex "set pagination off" -ex "source $SIM_DIR/gdb/avr_io.py"
-                -ex "target remote :$GDB_PORT" -x "$SIM_DIR/gdb/debug.gdb" "$ELF")
+    # The I/O pane and stopwatch need avr-gdb with Python; without it (avr-gdb 7.7 on Ubuntu
+    # 22.04 and older, if setup's build was skipped) gdb runs with the plain register layout.
+    local start
+    if "$GDB" -batch -ex 'python import gdb; assert hasattr(gdb, "register_window_type")' >/dev/null 2>&1; then
+        start=(-ex "source $SIM_DIR/gdb/avr_io.py" -ex "target remote :$GDB_PORT" -ex "layout avr")
+    else
+        start=(-ex "target remote :$GDB_PORT" -ex "layout regs"
+               -ex "echo No I/O pane or stopwatch: this avr-gdb has no Python. Run ./simulation/setup to build one.\\n")
+    fi
+    local args=(env "AVR_STATS=$STATS" "AVR_MARK=$MARK" "AVR_VIEW_PORT=$VIEW_PORT" "$GDB" -q -ex "set pagination off"
+                "${start[@]}" -x "$SIM_DIR/gdb/debug.gdb" "$ELF")
     quote "${args[@]}"
 }
 
