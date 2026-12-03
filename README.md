@@ -9,6 +9,25 @@ two newer tools; see below.
 
 ![make run: avr-gdb with the I/O register pane on the left, the circuit viewer on the right](docs/screenshot.png)
 
+## Features
+
+- **[One command](#commands):** `make run` assembles the program, starts the simulator and opens
+  gdb beside a live circuit view in the browser
+- **[gdb panes](#usage):** I/O registers with pin states (`layout avr`), and a memory browser for
+  SRAM and flash that can follow the stack pointer or Z
+  ([`layout memory`](#browsing-memory))
+- **[Exact stopwatch](#timing-the-stopwatch):** time and instruction counts from the simulated
+  clock (62.5 ns per cycle), for timing routines and delays
+- **[Circuit viewer](#the-circuit):** a Wokwi diagram (Nano, LEDs, resistors) whose LEDs follow
+  the simulated pins
+- **[Several programs per folder](#several-programs-in-one-folder):** `make run blink`,
+  `make run blink_twice`; nothing is left behind, since builds go to a temporary folder
+- **[`.s` and `.S`](#assembly-files-s-and-s):** plain assembly, or assembly with
+  `#include <avr/io.h>` and `#define`
+- **[Upload](#uploading-to-a-real-nano):** `make upload` flashes the same program to a real Nano
+- **[One-step setup](#new-project):** `./simulation/setup` checks and installs everything (macOS,
+  Ubuntu, WSL; [older Ubuntu](#ubuntu-2204-and-older-newer-avr-gdb-and-simavr))
+
 ## Install: global
 
 Clone the kit once, anywhere:
