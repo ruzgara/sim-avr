@@ -4,7 +4,7 @@
 #   ./simulation/setup
 #
 # 1. Checks the tools the kit needs and offers to install any that are missing (brew / apt).
-# 2. Creates the project's Makefile, a starter .s file and .gitignore if they don't exist.
+# 2. Creates the project's Makefile and a starter .s file if they don't exist.
 # 3. Builds the simulator launcher.
 #
 # Safe to run again at any time: it never overwrites existing files.
@@ -183,11 +183,6 @@ delay:                      ; about 0.5 s at 16 MHz (40 x 256 x 256 loop iterati
     ret
 EOF
     note "created $NAME.s"
-fi
-
-if ! grep -qx 'simulation/build/' .gitignore 2>/dev/null; then
-    echo 'simulation/build/' >> .gitignore
-    note "added simulation/build/ to .gitignore"
 fi
 
 chmod +x simulation/build.sh simulation/run.sh simulation/setup simulation/upload.sh

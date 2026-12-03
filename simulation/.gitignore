@@ -1,0 +1,2 @@
+# The compiled simulator launcher: built per machine, rebuilt by the next make run
+build/
