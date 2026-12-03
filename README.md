@@ -1,10 +1,11 @@
 # sim-avr
 
 Simulate and debug ATmega328P (Arduino Nano) assembly projects with one command:
-simavr-based simulator + avr-gdb (with an I/O register pane) + a Wokwi-style circuit viewer,
-side by side in one browser page, all driven by the same simulation.
+simavr-based simulator + avr-gdb (with I/O register and memory panes and an exact stopwatch) + a
+Wokwi-style circuit viewer, side by side in one browser page, all driven by the same simulation.
 
-Works on macOS and Ubuntu (Windows: use WSL).
+Works on macOS and Ubuntu (Windows: use Ubuntu in WSL). On Ubuntu 22.04 and older, `setup` builds
+two newer tools; see below.
 
 ![make run: avr-gdb with the I/O register pane on the left, the circuit viewer on the right](docs/screenshot.png)
 
@@ -40,31 +41,47 @@ make run
 To update a project's kit later, replace its `simulation/` folder with a newer copy (keep your
 `simulation/diagram.json`).
 
-## Ubuntu 22.04 and older: avr-gdb with Python
+## Ubuntu 22.04 and older: newer avr-gdb and simavr
 
-The I/O register pane and the stopwatch are Python code that runs inside gdb, so they need an
-`avr-gdb` built with Python (gdb 10 or newer).
+Two of the packages on older Ubuntu are too old, so `setup` offers to build newer versions from
+source.
+
+**avr-gdb with Python.** The I/O register pane, the stopwatch and the memory pane are Python code
+that runs inside gdb, so they need an `avr-gdb` built with Python (gdb 10 or newer).
 
 - **macOS:** Homebrew's `avr-gdb` has it.
 - **Ubuntu 24.04:** its `avr-gdb` has Python, but gdb's own Python modules come with the separate
   `gdb` package, which `setup` offers to install.
-- **Ubuntu 22.04 and older:** the `avr-gdb` there is version 7.7, from 2014, without Python. `setup`
-  offers to build a recent one from the GNU source:
-  - it takes a few minutes, once (about a minute on a fast machine)
-  - it installs into `~/.local/opt/avr-gdb`: for your user, shared by all projects, no `sudo`.
-    `make run` uses it automatically, ahead of the system `avr-gdb`
-  - the download and build files go to a temporary folder that is deleted afterwards, also if the
-    build fails
-  - it first installs the packages the build needs (compiler, Python/ncurses/GMP/MPFR/expat
-    headers) with `sudo apt-get`. `setup` lists them before asking
-  - to remove it: `rm -rf ~/.local/opt/avr-gdb`
+- **Ubuntu 22.04 and older:** the `avr-gdb` there is version 7.7, from 2014, without Python.
+  `setup` offers to build gdb 15.2, which takes a few minutes, into `~/.local/opt/avr-gdb`.
 
-To opt out, answer no when `setup` asks. Everything else still works: `make run` starts gdb with
-the plain register layout and says the I/O pane and stopwatch are missing. To build it later, run
-`./simulation/setup` again.
+Opting out: `make run` starts gdb with the plain register layout and says the panes and the
+stopwatch are missing.
+
+**simavr 1.8.** simavr versions before 1.8 (Ubuntu 22.04 ships 1.6) can't keep up with real time
+while gdb is attached: about 11 MHz instead of 16 even on a fast machine. Timings shown stay
+correct, but the program runs visibly slower than on the real board. `setup` offers to build
+simavr 1.8, which takes under a minute, into `~/.local/opt/simavr`.
+
+Opting out: the simulation runs slower than real time. `make view` (no gdb) is unaffected.
+
+Both builds:
+
+- install for your user, shared by all projects, with no `sudo`. `make` uses them automatically,
+  ahead of the system's versions
+- put the download and build files in a temporary folder that is deleted afterwards, also if the
+  build fails
+- first install the packages the build needs (compiler, headers) with `sudo apt-get`. `setup`
+  lists them before asking
+- can be removed with `rm -rf ~/.local/opt/avr-gdb` / `rm -rf ~/.local/opt/simavr`
+
+To opt out, answer no when `setup` asks. To build later, run `./simulation/setup` again.
 
 `setup` needs `sudo` only to install missing packages. If everything is already installed, it
 runs without it.
+
+**Windows (WSL):** keep the project in the Linux home folder (`~/...`), not under `/mnt/c/...`,
+where file access is slow and `chmod +x` may not stick.
 
 ## Several programs in one folder
 
@@ -90,7 +107,8 @@ Code shared by several programs goes in a separate file that each program includ
 
 ## Usage
 
-By default this tool opens a browser window with gdb debugging the program and the Wokwi-like viewer displaying it. You will need to know the basics of gdb.
+By default this tool opens a browser window with gdb debugging the program and the Wokwi-like
+viewer displaying it. You will need to know the basics of gdb.
 
 [GDB Intro here](https://www.geeksforgeeks.org/c/gdb-step-by-step-introduction/)
 
@@ -222,6 +240,29 @@ then confirm it with the stopwatch.
 browser, pressing **reset** while the program is running can be up to 50 ms late (that is how
 often the running totals reach the browser); while stopped, and with `sw reset`, it is exact.
 
+### Browsing memory
+
+`layout memory` swaps the I/O and register panes for a hex view of SRAM or flash (`layout avr`
+switches back). The `memory` command chooses what it shows, and switches to the layout by
+itself:
+
+- `memory counter` / `memory 0x100` -> show memory from a label or an address. A label picks
+  SRAM or flash by itself
+- `memory sram` / `memory flash` -> switch between data memory and program memory
+- `memory sp` -> follow the stack pointer: pushes, pops and `rcall` return addresses at the top
+  of RAM
+- `memory flash z` -> follow Z in flash, where `lpm` reads: handy for tables stored with `.byte`
+  or `.ascii` (`memory z` / `x` / `y` follow a pointer in SRAM, for `ld` / `st`)
+- `memory` -> say what the pane is showing
+
+The byte a followed pointer points at is shown in reverse. In SRAM, bytes that changed since the
+previous stop are green. To scroll, give the pane the focus (`focus avrmem`, or click it) and use
+the arrow keys, Page Up / Page Down or the mouse wheel. Scrolling stops following a pointer.
+`focus cmd` gives the arrow keys back to the command history.
+
+SRAM here is the whole data space: r0-r31 at 0x00-0x1F, I/O registers at 0x20-0xFF, and the 2 KB
+of RAM at 0x100-0x8FF. Variables in `.data` start at 0x100.
+
 ## Commands
 
 | command     | what it does                                                         |
@@ -255,7 +296,8 @@ In the `make run` page:
 
 ## Uploading to a real Nano
 
-`make upload blink` assembles `blink.s` exactly as `make run blink` does and flashes it with avrdude (`setup` offers to install it).
+`make upload blink` assembles `blink.s` exactly as `make run blink` does and flashes it with
+avrdude (`setup` offers to install it).
 
 - The board's USB serial port is found automatically; if there are none or several, give it:
   `make upload PORT=/dev/cu.usbserial-1410` (macOS) or `PORT=/dev/ttyUSB0` (Linux).
@@ -263,6 +305,8 @@ In the `make run` page:
   bootloader (115200 baud) use `make upload BOOTLOADER=new`, or put `BOOTLOADER := new` in the
   project Makefile. If avrdude can't sync with the board, it suggests the other one.
 - Linux: if the port isn't accessible, add yourself to the `dialout` group.
+- WSL: the Nano's USB port isn't visible in WSL until it is attached with
+  [usbipd-win](https://learn.microsoft.com/windows/wsl/connect-usb).
 
 ## Existing projects
 
@@ -315,9 +359,13 @@ hand) and paste the diagram in. The viewer currently understands `wokwi-arduino-
 
 ## How it works
 
-`simulation/build/launcher` is a small C program built on
-libsimavr that runs the firmware at real-time speed, serves gdb on :1234 and prints port changes;
-`viewer/server.py` relays those to the browser, where `viewer.js` draws the circuit with Wokwi's
-open-source part artwork (`@wokwi/elements`, MIT) and lights the LEDs.
+`simulation/build/launcher` is a small C program built on libsimavr that runs the firmware at
+real-time speed, serves gdb on :1234 and prints port changes. `viewer/server.py` relays those to
+the browser, where `viewer.js` draws the circuit with Wokwi's open-source part artwork
+(`@wokwi/elements`, MIT) and lights the LEDs.
+
+`build.sh` assembles a program into a temporary folder for each run; `run.sh` starts the session
+and deletes that folder when it ends. The panes and the stopwatch are gdb Python scripts:
+`gdb/avr_io.py` (I/O pane, stopwatch) and `gdb/avr_mem.py` (memory pane).
 
 `example/` is a test project for developing the kit (its `simulation` is a symlink).

@@ -180,6 +180,40 @@ else
     echo "         Debugging works, but the I/O register pane and the stopwatch won't."
 fi
 
+# ---------------------------------------------------------------- simavr 1.8 or newer
+# simavr before 1.8 (Ubuntu 22.04 ships 1.6) runs at a fraction of real time while gdb is
+# attached: about 11 MHz instead of 16. The timing shown stays correct, but 1 s of the program
+# takes 2-3 s. So a newer one is built from source.
+
+SIMAVR_HOME="$HOME/.local/opt/simavr"
+
+if [[ "$PLATFORM" == apt && ! -f "$SIMAVR_HOME/lib/libsimavr.a" ]] && pkg_installed libsimavr-dev &&
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libsimavr-dev)" lt 1.8; then
+    echo
+    echo "The system's simavr is $(dpkg-query -W -f='${Version}' libsimavr-dev | cut -d+ -f1), which runs slower than real time"
+    echo "while gdb is attached: timings stay correct, but 1 s of the program takes 2-3 s."
+    echo "setup can build simavr 1.8 from source:"
+    note "- takes under a minute, once"
+    note "- installs into $SIMAVR_HOME, for this user and shared by all projects"
+    note "  (no sudo needed for it; remove it any time with: rm -rf $SIMAVR_HOME)"
+    note "- the source and build files are deleted afterwards"
+    build_pkgs=()
+    for pkg in build-essential curl; do
+        pkg_installed "$pkg" || build_pkgs+=("$pkg")
+    done
+    if ((${#build_pkgs[@]})); then
+        note "- first installs the packages it needs: sudo apt-get install -y ${build_pkgs[*]}"
+    fi
+    if ask "Build simavr now? (no: keep the slower simulation)"; then
+        if ((${#build_pkgs[@]})); then
+            sudo apt-get install -y "${build_pkgs[@]}"
+        fi
+        "$SIM_DIR/build-simavr.sh" || echo "Continuing with the system's simavr."
+    else
+        echo "Skipped. To build it later, run ./simulation/setup again."
+    fi
+fi
+
 # ---------------------------------------------------------------- 2. project files
 
 echo
@@ -240,7 +274,7 @@ EOF
     note "created $NAME.s"
 fi
 
-chmod +x simulation/build.sh simulation/build-avr-gdb.sh simulation/run.sh simulation/setup simulation/upload.sh
+chmod +x simulation/build.sh simulation/build-avr-gdb.sh simulation/build-simavr.sh simulation/run.sh simulation/setup simulation/upload.sh
 
 # ---------------------------------------------------------------- 3. launcher
 

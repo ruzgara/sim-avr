@@ -101,7 +101,7 @@ gdb_cmd() {
     # 22.04 and older, if setup's build was skipped) gdb runs with the plain register layout.
     local start
     if "$GDB" -batch -ex 'python import gdb; assert hasattr(gdb, "register_window_type")' >/dev/null 2>&1; then
-        start=(-ex "source $SIM_DIR/gdb/avr_io.py" -ex "target remote :$GDB_PORT" -ex "layout avr")
+        start=(-ex "source $SIM_DIR/gdb/avr_io.py" -ex "source $SIM_DIR/gdb/avr_mem.py" -ex "target remote :$GDB_PORT" -ex "layout avr")
     else
         start=(-ex "target remote :$GDB_PORT" -ex "layout regs"
                -ex "echo No I/O pane or stopwatch: this avr-gdb has no Python. Run ./simulation/setup to build one.\\n")

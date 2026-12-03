@@ -54,8 +54,18 @@ CC      ?= cc
 AVR_GDB_HOME := $(HOME)/.local/opt/avr-gdb/bin/avr-gdb
 GDB     := $(or $(wildcard $(AVR_GDB_HOME)),$(shell command -v avr-gdb 2>/dev/null))
 
+# simavr: the system's, or the one setup builds into ~/.local/opt/simavr where the system's is
+# older than 1.8 (Ubuntu 22.04's 1.6 can't keep up with real time while gdb is attached).
+# The built one is linked statically, so the launcher needs nothing from it at run time.
+SIMAVR_HOME := $(HOME)/.local/opt/simavr
+SIMAVR_LIB  := $(wildcard $(SIMAVR_HOME)/lib/libsimavr.a)
+ifneq ($(SIMAVR_LIB),)
+LAUNCHER_CFLAGS := -O2 -Wall -Wextra -I$(SIMAVR_HOME)/include/simavr
+LAUNCHER_LIBS   := $(SIMAVR_LIB) $(shell pkg-config --libs libelf 2>/dev/null || echo -lelf)
+else
 LAUNCHER_CFLAGS := -O2 -Wall -Wextra $(shell pkg-config --cflags simavr 2>/dev/null)
 LAUNCHER_LIBS   := $(shell pkg-config --libs simavr libelf 2>/dev/null || pkg-config --libs simavr 2>/dev/null || echo -lsimavr -lelf)
+endif
 
 COMMANDS  := all run sim view upload clean launcher
 # Any other goal names the program: make run blink (or blink.s)
@@ -78,8 +88,9 @@ $(BUILD):
 	@mkdir -p $@
 
 # The launcher is compiled per machine, so a project copied between Mac and Linux rebuilds it.
+# It is also rebuilt when setup has just built simavr.
 launcher: $(LAUNCHER)
-$(LAUNCHER): $(SIM_DIR)/launcher/launcher.c | $(BUILD)
+$(LAUNCHER): $(SIM_DIR)/launcher/launcher.c $(SIMAVR_LIB) | $(BUILD)
 	$(CC) $(LAUNCHER_CFLAGS) $< $(LAUNCHER_LIBS) -o $@
 
 # Everything run.sh needs, passed as environment variables
