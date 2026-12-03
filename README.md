@@ -40,6 +40,28 @@ make run
 To update a project's kit later, replace its `simulation/` folder with a newer copy (keep your
 `simulation/diagram.json`).
 
+## Several programs in one folder
+
+Every `.s` / `.S` in the folder is its own program, named after the file. Name the program after
+the command (`blink` and `blink.s` both work):
+
+```sh
+make run blink
+make run blink_twice
+make upload blink_twice
+```
+
+With only one program in the folder the name can be left out. With more than one, leaving it out
+lists them.
+
+Programs are assembled again on every run, into a temporary folder that is deleted when the
+session ends, so no `.o`, `.elf` or `.hex` files collect in the project. The only thing kept is
+the compiled simulator in `simulation/build/`.
+
+Code shared by several programs goes in a separate file that each program includes, e.g.
+`.include "delay.inc"` (or `#include "delay.inc"` in a `.S` file). Give it an extension other than
+`.s` / `.S`, so it isn't taken for a program of its own.
+
 ## Usage
 
 By default this tool opens a browser window with gdb debugging the program and the Wokwi-like viewer displaying it. You will need to know the basics of gdb.
@@ -178,13 +200,17 @@ often the running totals reach the browser); while stopped, and with `sw reset`,
 
 | command     | what it does                                                         |
 |-------------|----------------------------------------------------------------------|
-| `make`      | assemble all `*.s` into `NAME.hex` (`.o`/`.elf` go to `simulation/build/`) |
+| `make`      | check that every program assembles, and show their sizes             |
+| `make blink`| the same, for `blink.s` only                                         |
 | `make run`  | browser page: tmux session (avr-gdb `layout avr` + simulator) beside the circuit viewer |
 | `make run UI=terminal` | tmux session in this terminal, circuit viewer alone in the browser |
 | `make sim`  | tmux in this terminal: avr-gdb + simulator, no viewer                |
 | `make view` | simulator running freely + circuit viewer, no gdb (Ctrl-C to stop)   |
-| `make upload` | upload `NAME.hex` to a real Nano with avrdude (port found automatically) |
-| `make clean`| delete build output                                                   |
+| `make upload` | upload the program to a real Nano with avrdude (port found automatically) |
+| `make clean`| delete the compiled simulator (rebuilt by the next `make run`)       |
+
+`run`, `sim`, `view` and `upload` take the program's name when the folder has more than one:
+`make run blink`.
 
 To make the terminal version the default for a project, add `UI := terminal` to its Makefile.
 
@@ -194,7 +220,7 @@ Ports: gdb 1234, viewer <http://127.0.0.1:8000/>, terminal (ttyd) 7681.
 In the `make run` page:
 
 - the terminal is the real tmux session, served by [ttyd](https://github.com/tsl0922/ttyd);
-  `tmux attach -t avr-NAME` attaches to it from a normal terminal as well
+  `tmux attach -t avr-blink` (for `blink.s`) attaches to it from a normal terminal as well
 - drag the bar between the halves to resize
 - closing the tab asks first; the session keeps running and reopening the page reconnects
 - **Fullscreen** (bottom right): in Chrome/Edge/Brave/Arc it also sends browser shortcuts such as
@@ -203,7 +229,7 @@ In the `make run` page:
 
 ## Uploading to a real Nano
 
-`make upload` flashes exactly the `.hex` you simulated, using avrdude (`setup` offers to install it).
+`make upload blink` assembles `blink.s` exactly as `make run blink` does and flashes it with avrdude (`setup` offers to install it).
 
 - The board's USB serial port is found automatically; if there are none or several, give it:
   `make upload PORT=/dev/cu.usbserial-1410` (macOS) or `PORT=/dev/ttyUSB0` (Linux).
@@ -215,16 +241,51 @@ In the `make run` page:
 ## Existing projects
 
 `setup` leaves an existing `Makefile` alone. If it doesn't include `simulation/avr.mk`, either rename
-it (`mv Makefile Makefile.old`) and run `setup` again, or add `NAME := myproject` and
-`include simulation/avr.mk` to it. Also note: every `.s` in the folder is linked into one program
-(one program per folder), and sources are assembled with plain `avr-as` (use `.equ`, no `#include`).
+it (`mv Makefile Makefile.old`) and run `setup` again, or add `include simulation/avr.mk` to it.
+A `NAME := ...` line left over from an older version of the kit is no longer used and can be
+removed.
+
+## Assembly files: `.s` and `.S`
+
+Sources are built with `avr-gcc`, with no C startup code, so your program starts at address 0
+exactly as written.
+
+- `.s` -> plain assembly: define register addresses yourself with `.equ`
+- `.S` (capital S) -> run through the C preprocessor first, so `#include`, `#define` and `#if`
+  work. On macOS the disk ignores case: rename with `git mv prog.s prog.S`, or via a temporary
+  name (`mv prog.s tmp && mv tmp prog.S`)
+
+To use the register names from avr-libc, include `<avr/io.h>`. It defines `PORTB` etc. as
+*memory* addresses (`PORTB` = 0x25), but `in`/`out`/`sbi`/`cbi` need *I/O* addresses
+(`PORTB` = 0x05). Pick one convention per file:
+
+```asm
+#define __SFR_OFFSET 0      /* before the include: PORTB etc. are I/O addresses */
+#include <avr/io.h>
+
+    out PORTB, r16          ; in/out/sbi/cbi work as written
+    sts PORTB + 0x20, r16   ; lds/sts need the 0x20 offset added back
+```
+
+or the standard avr-libc style:
+
+```asm
+#include <avr/io.h>
+
+    out _SFR_IO_ADDR(PORTB), r16    ; in/out/sbi/cbi
+    sts PORTB, r16                  ; lds/sts use the name as is
+```
+
+If you forget, `out PORTB, r16` fails with `Error: operand out of range`.
+
+On `#define` lines use C comments (`/* ... */` or `//`), not `;`: the preprocessor would paste
+the `;` into every place the name is used and comment out the rest of those lines.
 
 ## The circuit
 
 `simulation/diagram.json` is a Wokwi diagram. Design the circuit on wokwi.com (or edit the file by
 hand) and paste the diagram in. The viewer currently understands `wokwi-arduino-nano`,
-`wokwi-led` and `wokwi-resistor`. `simulation/wokwi.toml` lets the official Wokwi VS Code extension
-run the same project if you want it.
+`wokwi-led` and `wokwi-resistor`.
 
 ## How it works
 

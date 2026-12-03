@@ -6,18 +6,39 @@
 #   run.sh sim    tmux in this terminal: avr-gdb (top) + simulator (bottom), no viewer
 #   run.sh view   simulator running freely + circuit viewer in the browser, no gdb
 #
-# Settings come from avr.mk as environment variables.
+# Settings come from avr.mk as environment variables. PROGRAM is the program to run (blink,
+# blink.s); it may be empty when the folder has only one.
+#
+# The program is assembled into a temporary folder, which is deleted when the session ends.
 set -euo pipefail
 
 mode="${1:?usage: run.sh run|sim|view}"
-: "${SIM_DIR:?}" "${NAME:?}" "${ELF:?}" "${LAUNCHER:?}" "${MCU:?}" "${F_CPU:?}" \
+: "${SIM_DIR:?}" "${LAUNCHER:?}" "${MCU:?}" "${F_CPU:?}" \
   "${GDB_PORT:?}" "${VIEW_PORT:?}" "${TERM_PORT:?}"
 GDB="${GDB:-}"
+PROGRAM="${PROGRAM:-}"
 
+source "$SIM_DIR/build.sh"
+SRC="$(resolve_source "$mode" "$PROGRAM")"
+NAME="${SRC%.*}"
 SESSION="avr-$NAME"
-STATS="$SIM_DIR/build/stats"   # stopwatch counters, written by the launcher
+
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/sim-avr.XXXXXX")"
+# Delete the build output on exit, unless the tmux session still uses it (detached, or started
+# from inside tmux): then watch_session deletes it once the session ends.
+cleanup_out() {
+    if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+        rm -rf "$OUT"
+    fi
+}
+trap cleanup_out EXIT
+
+assemble "$SRC" "$OUT"
+ELF="$OUT/$NAME.elf"
+avr-size "$ELF" | sed "s|$OUT/||"
+
+STATS="$OUT/stats"             # stopwatch counters, written by the launcher
 MARK="$STATS.mark"             # stopwatch reset point, written by `sw reset` or the browser button
-rm -f "$STATS" "$MARK"         # every session starts with a fresh stopwatch
 VIEW_URL="http://127.0.0.1:$VIEW_PORT/"
 
 # Quote an array into one string that a shell (inside tmux) will split back the same way
@@ -96,11 +117,22 @@ new_session() {   # new_session "<bottom pane command>"
         "sleep 0.5; $(gdb_cmd); tmux kill-session -t $(quote "$SESSION")"
 }
 
+# Delete the build output once the tmux session has ended, in the background
+watch_session() {
+    nohup bash -c 'while tmux has-session -t "$1" 2>/dev/null; do sleep 1; done; rm -rf "$2"' \
+        _ "$SESSION" "$OUT" >/dev/null 2>&1 &
+}
+
 attach_here() {
+    # || true: if attaching fails, the session still runs and still needs watching
     if [[ -n "${TMUX:-}" ]]; then
-        tmux switch-client -t "$SESSION"
+        tmux switch-client -t "$SESSION" || true
     else
-        tmux attach-session -t "$SESSION"
+        tmux attach-session -t "$SESSION" || true
+    fi
+    # Still running after a detach (or switch-client, which returns at once)
+    if tmux has-session -t "$SESSION" 2>/dev/null; then
+        watch_session
     fi
 }
 
@@ -134,7 +166,7 @@ attach_browser() {
         tmux attach-session -t "$SESSION" >/dev/null 2>&1 &
     TTYD_PID=$!   # global: the exit trap runs after this function has returned
     # On Ctrl-C or exit: end the tmux session (stops gdb + simulator) and ttyd
-    trap cleanup_browser EXIT
+    trap 'cleanup_browser; cleanup_out' EXIT
     # Ctrl-C, kill, or closing the terminal window (HUP) all end the session cleanly
     trap 'exit 0' INT TERM HUP
 
@@ -175,7 +207,9 @@ case "$mode" in
         check_port "$VIEW_PORT"
         open_browser "$VIEW_URL"
         echo "Ctrl-C to stop"
-        eval "exec $(server_cmd --no-gdb)"
+        # Not exec: this shell must stay to delete the build output afterwards
+        trap 'exit 0' INT TERM HUP
+        eval "$(server_cmd --no-gdb)"
         ;;
     *)
         echo "usage: run.sh run|sim|view" >&2

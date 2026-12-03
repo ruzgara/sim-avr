@@ -4,7 +4,7 @@
 #   ./simulation/setup
 #
 # 1. Checks the tools the kit needs and offers to install any that are missing (brew / apt).
-# 2. Creates the project's Makefile, a starter .s file, wokwi.toml and .gitignore if they don't exist.
+# 2. Creates the project's Makefile, a starter .s file and .gitignore if they don't exist.
 # 3. Builds the simulator launcher.
 #
 # Safe to run again at any time: it never overwrites existing files.
@@ -56,6 +56,8 @@ check() {
 bold "Checking dependencies ($PLATFORM)"
 check "avr assembler (avr-as)"           "command -v avr-as"                            osx-cross/avr/avr-gcc binutils-avr
 check "avr linker (avr-ld, avr-objcopy)" "command -v avr-ld && command -v avr-objcopy"  osx-cross/avr/avr-gcc binutils-avr
+check "avr-gcc"                          "command -v avr-gcc"                           osx-cross/avr/avr-gcc gcc-avr
+check "avr-libc headers (avr/io.h)"      "echo '#include <avr/io.h>' | avr-gcc -mmcu=atmega328p -E -x assembler-with-cpp -" osx-cross/avr/avr-gcc avr-libc
 check "avr-gdb"                          "command -v avr-gdb"                           osx-cross/avr/avr-gdb gdb-avr
 check "simavr library + headers"         "pkg-config --exists simavr"                   osx-cross/avr/simavr  libsimavr-dev
 check "libelf"                           "pkg-config --exists libelf"                   libelf                libelf-dev
@@ -134,14 +136,14 @@ if [[ -e Makefile ]]; then
     if ! grep -q 'simulation/avr.mk' Makefile; then
         note "  note: it doesn't include simulation/avr.mk, so make run/upload won't work yet. Either:"
         note "    - mv Makefile Makefile.old and run ./simulation/setup again, or"
-        note "    - add these lines to it:  NAME := $NAME   and   include simulation/avr.mk"
+        note "    - add this line to it:  include simulation/avr.mk"
     fi
 else
-    printf 'NAME := %s\ninclude simulation/avr.mk\n' "$NAME" > Makefile
+    printf 'include simulation/avr.mk\n' > Makefile
     note "created Makefile"
 fi
 
-if compgen -G '*.s' >/dev/null; then
+if compgen -G '*.s' >/dev/null || compgen -G '*.S' >/dev/null; then
     note "assembly source exists, leaving it"
 else
     cat > "$NAME.s" <<'EOF'
@@ -183,36 +185,24 @@ EOF
     note "created $NAME.s"
 fi
 
-if [[ -e simulation/wokwi.toml ]]; then
-    note "simulation/wokwi.toml exists, leaving it"
-else
-    cat > simulation/wokwi.toml <<EOF
-# Only used by the official Wokwi VS Code extension (F1 > "Wokwi: Select Config File").
-# The kit's own viewer (make run / make view) does not need this file.
-[wokwi]
-version = 1
-firmware = '../$NAME.hex'
-elf = 'build/$NAME.elf'
-EOF
-    note "created simulation/wokwi.toml"
-fi
-
 if ! grep -qx 'simulation/build/' .gitignore 2>/dev/null; then
     echo 'simulation/build/' >> .gitignore
     note "added simulation/build/ to .gitignore"
 fi
 
-chmod +x simulation/run.sh simulation/setup simulation/upload.sh
+chmod +x simulation/build.sh simulation/run.sh simulation/setup simulation/upload.sh
 
 # ---------------------------------------------------------------- 3. launcher
 
 echo
 bold "Building the simulator launcher"
-make --no-print-directory -f simulation/avr.mk NAME="$NAME" launcher
+make --no-print-directory -f simulation/avr.mk launcher
 
 echo
 bold "Done."
-echo "  make        build $NAME.hex"
+echo "  Every .s / .S here is its own program. Name it after the command when there is more"
+echo "  than one: make run $NAME"
+echo "  make        check that the programs assemble"
 echo "  make run    simulator + gdb + circuit viewer"
 echo "  make sim    simulator + gdb"
 echo "  make view   circuit viewer only (program runs freely)"

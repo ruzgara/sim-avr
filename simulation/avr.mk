@@ -1,28 +1,30 @@
 # simulation/avr.mk - build and simulation rules for an ATmega328P (Arduino Nano) assembly project.
 #
 # The project's Makefile only needs:
-#     NAME := myproject
 #     include simulation/avr.mk
 #
-#   make          assemble every .s in the project folder into NAME.hex
+# Every .s / .S in the project folder is its own program, named after the file: blink.s -> blink.
+# Commands take the program's name (make run blink); it can be left out when there is only one.
+# Programs are assembled on every run into a temporary folder that is deleted afterwards.
+# (.S files go through the C preprocessor first: #include <avr/io.h>, #define)
+#
+#   make          check that every program assembles, and show their sizes
+#   make blink    the same, for blink only
 #   make run      browser page: avr-gdb + simulator (tmux via ttyd) beside the circuit viewer
 #   make run UI=terminal
 #                 avr-gdb + simulator (tmux) in this terminal, circuit viewer in the browser
 #   make sim      simulator + avr-gdb (tmux) in this terminal, no viewer
 #   make view     simulator running freely + circuit viewer, no gdb
-#   make upload   upload NAME.hex to a real Nano with avrdude (port found automatically)
+#   make upload   upload the program to a real Nano with avrdude (port found automatically)
 #   make upload BOOTLOADER=new
 #                 for Nanos with the new bootloader (115200 baud); the default is the old one
-#   make clean    delete build output
+#   make clean    delete the compiled simulator launcher
 
 # Folder this file lives in (simulation/), without a trailing slash
 SIM_DIR   := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
-NAME      ?= $(notdir $(CURDIR))
 
 MCU       := atmega328p
 F_CPU     := 16000000
-# Linker emulation for the ATmega328P family
-ARCH      := avr5
 GDB_PORT  := 1234
 VIEW_PORT := 8000
 # ttyd (the terminal shown in the browser by make run)
@@ -40,43 +42,38 @@ BAUD_new  := 115200
 BAUD      ?= $(BAUD_$(BOOTLOADER))
 PORT      ?=
 
+# Only the simulator launcher is kept here: programs are assembled into a temporary folder
+# on every run and deleted afterwards
 BUILD     := $(SIM_DIR)/build
-SRCS      := $(wildcard *.s)
-OBJS      := $(SRCS:%.s=$(BUILD)/%.o)
-ELF       := $(BUILD)/$(NAME).elf
-HEX       := $(NAME).hex
 LAUNCHER  := $(BUILD)/launcher
 
-AS      := avr-as
-LD      := avr-ld
-OBJCOPY := avr-objcopy
-SIZE    := avr-size
 CC      ?= cc
 # avr-gdb: Homebrew osx-cross/avr/avr-gdb on macOS, the gdb-avr package on Ubuntu
 # (Ubuntu's gdb-multiarch is built without AVR support)
 GDB     := $(shell command -v avr-gdb 2>/dev/null)
 
-ASFLAGS := -g -mmcu=$(MCU)
-LDFLAGS := -m $(ARCH)
-
 LAUNCHER_CFLAGS := -O2 -Wall -Wextra $(shell pkg-config --cflags simavr 2>/dev/null)
 LAUNCHER_LIBS   := $(shell pkg-config --libs simavr libelf 2>/dev/null || pkg-config --libs simavr 2>/dev/null || echo -lsimavr -lelf)
 
-.PHONY: all run sim view upload clean distclean launcher
-all: $(HEX)
+COMMANDS  := all run sim view upload clean launcher
+# Any other goal names the program: make run blink (or blink.s)
+PROGRAM   := $(filter-out $(COMMANDS),$(MAKECMDGOALS))
+
+.PHONY: $(COMMANDS) $(PROGRAM)
+
+# make / make blink: check that every program (or just blink) assembles, and show the sizes
+all:
+	@MCU="$(MCU)" PROGRAM="$(PROGRAM)" "$(SIM_DIR)/build.sh"
+
+# The program name is only an argument to the command, so as a goal of its own it does nothing,
+# unless it is the only goal (make blink), which checks it.
+ifneq ($(PROGRAM),)
+$(PROGRAM): $(if $(filter $(COMMANDS),$(MAKECMDGOALS)),,all)
+	@:
+endif
 
 $(BUILD):
 	@mkdir -p $@
-
-$(BUILD)/%.o: %.s | $(BUILD)
-	$(AS) $(ASFLAGS) -o $@ $<
-
-$(ELF): $(OBJS)
-	$(LD) $(LDFLAGS) -o $@ $^
-
-$(HEX): $(ELF)
-	$(OBJCOPY) -O ihex -R .eeprom $< $@
-	@$(SIZE) $<
 
 # The launcher is compiled per machine, so a project copied between Mac and Linux rebuilds it.
 launcher: $(LAUNCHER)
@@ -84,22 +81,16 @@ $(LAUNCHER): $(SIM_DIR)/launcher/launcher.c | $(BUILD)
 	$(CC) $(LAUNCHER_CFLAGS) $< $(LAUNCHER_LIBS) -o $@
 
 # Everything run.sh needs, passed as environment variables
-RUN_ENV := SIM_DIR="$(SIM_DIR)" NAME="$(NAME)" ELF="$(ELF)" LAUNCHER="$(LAUNCHER)" \
+RUN_ENV := SIM_DIR="$(SIM_DIR)" PROGRAM="$(PROGRAM)" LAUNCHER="$(LAUNCHER)" \
            GDB="$(GDB)" MCU="$(MCU)" F_CPU="$(F_CPU)" GDB_PORT="$(GDB_PORT)" VIEW_PORT="$(VIEW_PORT)" TERM_PORT="$(TERM_PORT)" UI="$(UI)"
 
-# gdb and the launcher use the .elf, so it must exist even when the .hex is already up to date
-run sim view: $(HEX) $(ELF) $(LAUNCHER)
+run sim view: $(LAUNCHER)
 	@$(RUN_ENV) "$(SIM_DIR)/run.sh" $@
 
-# Upload exactly the .hex that make run simulates
-upload: $(HEX)
+upload:
 	@if [ -z "$(BAUD)" ]; then echo "error: BOOTLOADER must be old or new (got '$(BOOTLOADER)')" >&2; exit 1; fi
-	@HEX="$(HEX)" MCU="$(MCU)" PORT="$(PORT)" BAUD="$(BAUD)" "$(SIM_DIR)/upload.sh"
+	@SIM_DIR="$(SIM_DIR)" PROGRAM="$(PROGRAM)" MCU="$(MCU)" PORT="$(PORT)" BAUD="$(BAUD)" "$(SIM_DIR)/upload.sh"
 
+# Only the compiled launcher is left to delete; it is rebuilt by the next make run
 clean:
-	rm -f $(BUILD)/*.o $(BUILD)/*.elf $(HEX)
-
-# Also removes the compiled launcher
-distclean: clean
-	rm -f $(LAUNCHER)
-
+	rm -rf $(BUILD)

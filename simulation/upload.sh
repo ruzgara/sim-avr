@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
-# simulation/upload.sh - upload the .hex to a real Arduino Nano with avrdude. Called by `make upload`.
+# simulation/upload.sh - assemble a program and upload it to a real Arduino Nano with avrdude.
+# Called by `make upload`. The .hex is built in a temporary folder and deleted afterwards.
 #
 # Settings come from avr.mk as environment variables:
-#   HEX    the file to upload
-#   MCU    avrdude part name (atmega328p)
-#   PORT   serial port; found automatically when empty
-#   BAUD   bootloader speed: 57600 for the old Nano bootloader, 115200 for the new one
+#   PROGRAM  the program to upload (blink, blink.s); may be empty when the folder has only one
+#   MCU      avrdude part name (atmega328p)
+#   PORT     serial port; found automatically when empty
+#   BAUD     bootloader speed: 57600 for the old Nano bootloader, 115200 for the new one
 set -euo pipefail
 
-: "${HEX:?}" "${MCU:?}" "${BAUD:?}"
+: "${SIM_DIR:?}" "${MCU:?}" "${BAUD:?}"
 PORT="${PORT:-}"
+PROGRAM="${PROGRAM:-}"
+
+source "$SIM_DIR/build.sh"
+SRC="$(resolve_source upload "$PROGRAM")"
+
+# Assemble first, so mistakes in the program show up before anything about the board
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/sim-avr.XXXXXX")"
+trap 'rm -rf "$OUT"' EXIT
+assemble "$SRC" "$OUT"
+HEX="$OUT/${SRC%.*}.hex"
 
 if ! command -v avrdude >/dev/null; then
     echo "error: avrdude not found - run ./simulation/setup (or install it: brew/apt install avrdude)" >&2
@@ -45,7 +56,7 @@ if [[ ! -e "$PORT" ]]; then
     exit 1
 fi
 
-echo "Uploading $HEX to $PORT at $BAUD baud"
+echo "Uploading $SRC to $PORT at $BAUD baud"
 cmd=(avrdude -p "$MCU" -c arduino -P "$PORT" -b "$BAUD" -D -U "flash:w:$HEX:i")
 echo "${cmd[*]}"
 
